@@ -1,0 +1,816 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no" />
+<meta name="theme-color" content="#08090c" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="mobile-web-app-capable" content="yes" />
+<title>灯语 · Morse Torch</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2308090c'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%23ffb454'/%3E%3C/svg%3E" />
+<style>
+  :root{
+    --bg:#08090c; --card:#111419; --card2:#171b22; --line:rgba(255,255,255,.075);
+    --fg:#e9ecf2; --dim:#79818f; --amber:#ffb454; --amber2:#ff8a3d;
+    --cyan:#54c8ff; --ok:#39d98a;
+    --pad: env(safe-area-inset-top,0px);
+    --sab: env(safe-area-inset-bottom,0px);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{
+    height:100%;background:var(--bg);color:var(--fg);overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",
+                "Segoe UI",system-ui,sans-serif;
+    overscroll-behavior:none;-webkit-font-smoothing:antialiased;
+  }
+  #flash{
+    position:fixed;inset:0;background:#fff;opacity:0;z-index:9999;
+    pointer-events:none;will-change:opacity;
+  }
+  .app{
+    position:fixed;inset:0;display:flex;flex-direction:column;
+    max-width:520px;margin:0 auto;
+    padding:calc(var(--pad) + 14px) 16px calc(var(--sab) + 12px);
+  }
+
+  /* ── 顶栏 ───────────────────────────── */
+  .top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .brand{display:flex;align-items:baseline;gap:9px}
+  .brand h1{font-size:21px;font-weight:600;letter-spacing:.16em}
+  .brand span{font-size:9px;letter-spacing:.3em;color:var(--dim);text-transform:uppercase}
+  .mode{
+    display:flex;background:var(--card);border:1px solid var(--line);border-radius:999px;
+    padding:3px;gap:2px;
+  }
+  .mode button{
+    border:0;background:transparent;color:var(--dim);font-size:11px;letter-spacing:.06em;
+    padding:7px 12px;border-radius:999px;font-family:inherit;transition:.18s;
+    -webkit-appearance:none;
+  }
+  .mode button.on{background:rgba(255,180,84,.14);color:var(--amber)}
+  .mode button.torch-off{color:#5a6170}
+
+  /* ── 标签页 ─────────────────────────── */
+  .tabs{display:flex;gap:6px;margin-top:14px;background:var(--card);border-radius:13px;
+        padding:4px;border:1px solid var(--line)}
+  .tabs button{
+    flex:1;border:0;background:transparent;color:var(--dim);font-size:13px;
+    padding:10px 0;border-radius:10px;font-family:inherit;transition:.18s;letter-spacing:.05em;
+  }
+  .tabs button.on{background:var(--card2);color:var(--fg);box-shadow:0 1px 0 rgba(255,255,255,.04) inset}
+
+  /* ── 主区 ───────────────────────────── */
+  .body{flex:1;min-height:0;display:flex;flex-direction:column;
+        overflow-y:auto;overflow-x:hidden;padding-top:12px;
+        -webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .body::-webkit-scrollbar{display:none}
+  .pane{display:none} .pane.on{display:block;animation:fade .22s ease}
+  #pane-text.on{display:flex;flex-direction:column;flex:1;min-height:0}
+  #pane-text textarea{flex:1;min-height:96px}
+  #pane-text .tip{margin-top:auto}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+  .fieldlabel{display:flex;justify-content:space-between;align-items:center;
+              font-size:11.5px;color:var(--dim);letter-spacing:.1em;margin:0 2px 8px}
+  .fieldlabel b{color:var(--amber);font-weight:500;letter-spacing:.04em}
+
+  textarea,input[type=text]{
+    width:100%;background:var(--card);border:1px solid var(--line);border-radius:14px;
+    color:var(--fg);font-size:16px;line-height:1.55;padding:14px 15px;font-family:inherit;
+    resize:none;outline:none;transition:.18s;
+  }
+  textarea{height:104px}
+  textarea::placeholder,input::placeholder{color:#4e5563}
+  textarea:focus,input:focus{border-color:rgba(255,180,84,.45);background:#14181f}
+
+  /* 转换结果 */
+  .preview{
+    margin-top:12px;display:flex;flex-wrap:wrap;gap:7px;min-height:8px;
+    max-height:190px;overflow-y:auto;scrollbar-width:none;
+  }
+  .preview::-webkit-scrollbar{display:none}
+  .chip{
+    background:var(--card);border:1px solid var(--line);border-radius:10px;
+    padding:6px 9px 7px;min-width:44px;text-align:center;transition:.15s;
+  }
+  .chip .py{font-size:9px;color:var(--cyan);letter-spacing:.03em;height:11px;
+            opacity:.85;white-space:nowrap}
+  .chip .ch{font-size:16px;line-height:1.25;margin-top:1px}
+  .chip .mo{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;
+            color:#9aa4b4;margin-top:4px;letter-spacing:.1em;white-space:nowrap}
+  .chip.hit{border-color:var(--amber);background:rgba(255,180,84,.13);
+            box-shadow:0 0 18px rgba(255,180,84,.18)}
+  .chip.hit .mo{color:var(--amber)}
+  .chip.odd .ch{color:#c9a04a}
+
+  /* 自定义键盘 */
+  .keypad{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin-top:11px}
+  .keypad button{
+    background:var(--card);border:1px solid var(--line);border-radius:11px;
+    color:var(--fg);font-size:11.5px;padding:14px 0;font-family:inherit;
+    letter-spacing:.04em;transition:.12s;
+  }
+  .keypad button.sym{font-size:17px;font-family:ui-monospace,Menlo,monospace}
+  .keypad button:active{background:var(--card2);transform:scale(.95)}
+  .keypad button.wide{grid-column:span 2;font-size:11px;letter-spacing:.08em;
+    font-family:inherit;color:var(--dim)}
+
+  /* 参数行 */
+  .row{display:flex;align-items:center;gap:12px;margin-top:16px;
+       background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 15px}
+  .row .k{font-size:12px;color:var(--dim);letter-spacing:.08em;white-space:nowrap}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;flex:1;height:3px;border-radius:99px;
+    background:linear-gradient(90deg,var(--amber) var(--p,40%),#2a3038 var(--p,40%));
+    outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:19px;height:19px;border-radius:50%;
+    background:#fff;box-shadow:0 0 0 4px rgba(255,180,84,.18);cursor:pointer;
+  }
+  .row .v{font-family:ui-monospace,monospace;font-size:12.5px;color:var(--amber);
+          min-width:46px;text-align:right}
+
+  /* 预设 */
+  .presets{display:flex;gap:7px;overflow-x:auto;margin-top:12px;padding-bottom:2px;
+           scrollbar-width:none}
+  .presets::-webkit-scrollbar{display:none}
+  .presets button{
+    white-space:nowrap;background:transparent;border:1px solid var(--line);
+    color:var(--dim);font-size:11.5px;padding:7px 13px;border-radius:999px;
+    font-family:inherit;letter-spacing:.05em;transition:.15s;
+  }
+  .presets button:active{background:var(--card2);color:var(--fg)}
+
+  .tip{
+    margin-top:16px;padding:13px 15px;border-radius:13px;font-size:11.5px;line-height:1.75;
+    color:#6d7484;background:rgba(255,255,255,.022);border:1px solid rgba(255,255,255,.05);
+  }
+  .tip b{display:block;color:var(--amber);font-weight:500;font-size:11px;
+         letter-spacing:.12em;margin-bottom:5px;opacity:.85}
+
+  /* ── 底部发送 ───────────────────────── */
+  .foot{padding-top:12px}
+  .go{
+    width:100%;border:0;border-radius:17px;padding:17px 0;font-size:15.5px;
+    font-weight:600;letter-spacing:.14em;font-family:inherit;color:#150e02;
+    background:linear-gradient(135deg,#ffc773,#ff9a3c);
+    box-shadow:0 6px 28px rgba(255,150,60,.22);
+    transition:.18s;position:relative;overflow:hidden;
+  }
+  .go:active{transform:scale(.985);box-shadow:0 3px 14px rgba(255,150,60,.2)}
+  .go:disabled{background:#1a1e25;color:#4a5160;box-shadow:none}
+  .go.stop{background:linear-gradient(135deg,#ff6b6b,#e23b47);color:#fff;
+           box-shadow:0 6px 28px rgba(255,70,90,.25)}
+  .hint{text-align:center;font-size:10.5px;color:#4d5462;margin-top:9px;letter-spacing:.06em;
+        min-height:14px;transition:.2s}
+  .hint.warn{color:#e0913e}
+
+  /* 发送中的大符号 */
+  .live{
+    display:none;align-items:center;justify-content:center;gap:16px;
+    height:64px;margin-top:4px;
+  }
+  .live.on{display:flex}
+  .live .sym{position:relative;height:56px;width:56px}
+  .live .dot,.live .dash{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    background:var(--amber);box-shadow:0 0 26px rgba(255,180,84,.85);
+    opacity:0;transition:opacity .05s linear;
+  }
+  .live .dot{width:16px;height:16px;border-radius:50%}
+  .live .dash{width:42px;height:7px;border-radius:99px}
+  .live .lit{opacity:1}
+  .live .txt{font-family:ui-monospace,monospace;font-size:13px;color:var(--dim);
+             letter-spacing:.18em}
+
+  /* 摩斯符号提示 */
+  .legend{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+  .legend summary{font-size:11px;color:var(--dim);letter-spacing:.1em;cursor:pointer;
+                  list-style:none;outline:none}
+  .legend summary::-webkit-details-marker{display:none}
+  .legend summary::before{content:"▸ ";color:var(--amber)}
+  .legend[open] summary::before{content:"▾ "}
+  .legend .grid{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;margin-top:11px}
+  .legend .grid div{background:rgba(255,255,255,.032);border-radius:8px;padding:6px 0 7px;
+                    text-align:center;font-family:ui-monospace,monospace;
+                    font-size:9.5px;color:#8f97a6;letter-spacing:.02em}
+  .legend .grid b{display:block;color:var(--fg);font-weight:500;font-size:11px;
+                  margin-bottom:2px;letter-spacing:0}
+</style>
+</head>
+<body>
+<div id="flash"></div>
+
+<div class="app">
+  <div class="top">
+    <div class="brand"><h1>灯语</h1><span>morse torch</span></div>
+    <div class="mode" id="mode">
+      <button data-mode="torch">手电筒</button>
+      <button data-mode="screen">屏幕</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button data-tab="text" class="on">文字转摩斯</button>
+    <button data-tab="code">自定义摩斯</button>
+  </div>
+
+  <div class="body">
+    <!-- 文字 -->
+    <div class="pane on" id="pane-text">
+      <div class="fieldlabel"><span>要发送的内容</span><b id="cnt">0 个字</b></div>
+      <textarea id="txt" placeholder="输入中文、英文或数字…&#10;例如：你好 世界"></textarea>
+      <div class="preview" id="preview"></div>
+
+      <div class="presets">
+        <button data-preset="SOS">SOS</button>
+        <button data-preset="我爱你">我爱你</button>
+        <button data-preset="你好">你好</button>
+        <button data-preset="收到 请讲">收到 请讲</button>
+        <button data-preset="MORSE">HELLO</button>
+      </div>
+
+      <div class="tip">
+        <b>中文怎么发</b>
+        先按拼音拆成字母（你好 → NI / HAO），每个字之间留一个长间隔。对方按字母倒推拼音，就能读回原话。
+      </div>
+    </div>
+
+    <!-- 自定义 -->
+    <div class="pane" id="pane-code">
+      <div class="fieldlabel"><span>点＝· &nbsp;划＝－ &nbsp;空格＝字母间隔 &nbsp;/＝词间隔</span></div>
+      <input type="text" id="morse" placeholder="... --- ..." autocomplete="off"
+             autocorrect="off" autocapitalize="off" spellcheck="false" />
+      <div class="keypad">
+        <button data-ins="." class="sym">·</button>
+        <button data-ins="-" class="sym">－</button>
+        <button data-ins=" ">空格</button>
+        <button data-ins=" / ">/</button>
+        <button data-ins="back">删除</button>
+        <button data-ins="clear">清空</button>
+      </div>
+      <div class="preview" id="preview2" style="margin-top:14px"></div>
+
+      <details class="legend" open>
+        <summary>摩斯码速查表</summary>
+        <div class="grid" id="legendGrid"></div>
+      </details>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div class="live" id="live">
+      <div class="sym">
+        <div class="dot" id="symDot"></div>
+        <div class="dash" id="symDash"></div>
+      </div>
+      <div class="txt" id="liveTxt">— · —</div>
+    </div>
+
+    <div class="row">
+      <span class="k">速度</span>
+      <input type="range" id="wpm" min="5" max="20" step="1" value="10" />
+      <span class="v" id="wpmv">10 wpm</span>
+    </div>
+
+    <button class="go" id="go">开始发送</button>
+    <div class="hint" id="hint">提示：发送时请调高屏幕亮度</div>
+  </div>
+</div>
+
+<script>
+'use strict';
+(() => {
+
+/* ══════════════════════ 拼音表 ══════════════════════ */
+const PY_CHARS = "啊阿埃挨哎唉哀皑癌蔼矮艾碍爱隘鞍氨安俺按暗岸胺案肮昂盎凹敖熬翱袄傲奥懊澳芭捌扒叭吧笆八疤巴拔跋靶把耙坝霸罢爸白柏百摆佰败拜稗斑班搬扳般颁板版扮拌伴瓣半办绊邦帮梆榜膀绑棒磅蚌镑傍谤苞胞包褒剥薄雹保堡饱宝抱报暴豹鲍爆杯碑悲卑北辈背贝钡倍狈备惫焙被奔苯本笨崩绷甭泵蹦迸逼鼻比鄙笔彼碧蓖蔽毕毙毖币庇痹闭敝弊必辟壁臂避陛鞭边编贬扁便变卞辨辩辫遍标彪膘表鳖憋别瘪彬斌濒滨宾摈兵冰柄丙秉饼炳病并玻菠播拨钵波博勃搏铂箔伯帛舶脖膊渤泊驳捕卜哺补埠不布步簿部怖擦猜裁材才财睬踩采彩菜蔡餐参蚕残惭惨灿苍舱仓沧藏操糙槽曹草厕策侧册测层蹭插叉茬茶查碴搽察岔差诧拆柴豺搀掺蝉馋谗缠铲产阐颤昌猖场尝常长偿肠厂敞畅唱倡超抄钞朝嘲潮巢吵炒车扯撤掣彻澈郴臣辰尘晨忱沉陈趁衬撑称城橙成呈乘程惩澄诚承逞骋秤吃痴持匙池迟弛驰耻齿侈尺赤翅斥炽充冲虫崇宠抽酬畴踌稠愁筹仇绸瞅丑臭初出橱厨躇锄雏滁除楚础储矗搐触处揣川穿椽传船喘串疮窗幢床闯创吹炊捶锤垂春椿醇唇淳纯蠢戳绰疵茨磁雌辞慈瓷词此刺赐次聪葱囱匆从丛凑粗醋簇促蹿篡窜摧崔催脆瘁粹淬翠村存寸磋撮搓措挫错搭达答瘩打大呆歹傣戴带殆代贷袋待逮怠耽担丹单郸掸胆旦氮但惮淡诞弹蛋当挡党荡档刀捣蹈倒岛祷导到稻悼道盗德得的蹬灯登等瞪凳邓堤低滴迪敌笛狄涤翟嫡抵底地蒂第帝弟递缔颠掂滇碘点典靛垫电佃甸店惦奠淀殿碉叼雕凋刁掉吊钓调跌爹碟蝶迭谍叠丁盯叮钉顶鼎锭定订丢东冬董懂动栋侗恫冻洞兜抖斗陡豆逗痘都督毒犊独读堵睹赌杜镀肚度渡妒端短锻段断缎堆兑队对墩吨蹲敦顿囤钝盾遁掇哆多夺垛躲朵跺舵剁惰堕蛾峨鹅俄额讹娥恶厄扼遏鄂饿恩而儿耳尔饵洱二贰发罚筏伐乏阀法珐藩帆番翻樊矾钒繁凡烦反返范贩犯饭泛坊芳方肪房防妨仿访纺放菲非啡飞肥匪诽吠肺废沸费芬酚吩氛分纷坟焚汾粉奋份忿愤粪丰封枫蜂峰锋风疯烽逢冯缝讽奉凤佛否夫敷肤孵扶拂辐幅氟符伏俘服浮涪福袱弗甫抚辅俯釜斧脯腑府腐赴副覆赋复傅付阜父腹负富讣附妇缚咐噶嘎该改概钙盖溉干甘杆柑竿肝赶感秆敢赣冈刚钢缸肛纲岗港杠篙皋高膏羔糕搞镐稿告哥歌搁戈鸽胳疙割革葛格蛤阁隔铬个各给根跟耕更庚羹埂耿梗工攻功恭龚供躬公宫弓巩汞拱贡共钩勾沟苟狗垢构购够辜菇咕箍估沽孤姑鼓古蛊骨谷股故顾固雇刮瓜剐寡挂褂乖拐怪棺关官冠观管馆罐惯灌贯光广逛瑰规圭硅归龟闺轨鬼诡癸桂柜跪贵刽辊滚棍锅郭国果裹过哈骸孩海氦亥害骇酣憨邯韩含涵寒函喊罕翰撼捍旱憾悍焊汗汉夯杭航壕嚎豪毫郝好耗号浩呵喝荷菏核禾和何合盒貉阂河涸赫褐鹤贺嘿黑痕很狠恨哼亨横衡恒轰哄烘虹鸿洪宏弘红喉侯猴吼厚候后呼乎忽瑚壶葫胡蝴狐糊湖弧虎唬护互沪户花哗华猾滑画划化话槐徊怀淮坏欢环桓还缓换患唤痪豢焕涣宦幻荒慌黄磺蝗簧皇凰惶煌晃幌恍谎灰挥辉徽恢蛔回毁悔慧卉惠晦贿秽会烩汇讳诲绘荤昏婚魂浑混豁活伙火获或惑霍货祸击圾基机畸稽积箕肌饥迹激讥鸡姬绩缉吉极棘辑籍集及急疾汲即嫉级挤几脊己蓟技冀季伎祭剂悸济寄寂计记既忌际妓继纪嘉枷夹佳家加荚颊贾甲钾假稼价架驾嫁歼监坚尖笺间煎兼肩艰奸缄茧检柬碱硷拣捡简俭剪减荐槛鉴践贱见键箭件健舰剑饯渐溅涧建僵姜将浆江疆蒋桨奖讲匠酱降蕉椒礁焦胶交郊浇骄娇嚼搅铰矫侥脚狡角饺缴绞剿教酵轿较叫窖揭接皆秸街阶截劫节桔杰捷睫竭洁结解姐戒藉芥界借介疥诫届巾筋斤金今津襟紧锦仅谨进靳晋禁近烬浸尽劲荆兢茎睛晶鲸京惊精粳经井警景颈静境敬镜径痉靖竟竞净炯窘揪究纠玖韭久灸九酒厩救旧臼舅咎就疚鞠拘狙疽居驹菊局咀矩举沮聚拒据巨具距踞锯俱句惧炬剧捐鹃娟倦眷卷绢撅攫抉掘倔爵觉决诀绝均菌钧军君峻俊竣浚郡骏喀咖卡咯开揩楷凯慨刊堪勘坎砍看康慷糠扛抗亢炕考拷烤靠坷苛柯棵磕颗科壳咳可渴克刻客课肯啃垦恳坑吭空恐孔控抠口扣寇枯哭窟苦酷库裤夸垮挎跨胯块筷侩快宽款匡筐狂框矿眶旷况亏盔岿窥葵奎魁傀馈愧溃坤昆捆困括扩廓阔垃拉喇蜡腊辣啦莱来赖蓝婪栏拦篮阑兰澜谰揽览懒缆烂滥琅榔狼廊郎朗浪捞劳牢老佬姥酪烙涝勒乐雷镭蕾磊累儡垒擂肋类泪棱楞冷厘梨犁黎篱狸离漓理李里鲤礼莉荔吏栗丽厉励砾历利傈例俐痢立粒沥隶力璃哩俩联莲连镰廉怜涟帘敛脸链恋炼练粮凉梁粱良两辆量晾亮谅撩聊僚疗燎寥辽潦了撂镣廖料列裂烈劣猎琳林磷霖临邻鳞淋凛赁吝拎玲菱零龄铃伶羚凌灵陵岭领另令溜琉榴硫馏留刘瘤流柳六龙聋咙笼窿隆垄拢陇楼娄搂篓漏陋芦卢颅庐炉掳卤虏鲁麓碌露路赂鹿潞禄录陆戮驴吕铝侣旅履屡缕虑氯律率滤绿峦挛孪滦卵乱掠略抡轮伦仑沦纶论萝螺罗逻锣箩骡裸落洛骆络妈麻玛码蚂马骂嘛吗埋买麦卖迈脉瞒馒蛮满蔓曼慢漫谩芒茫盲氓忙莽猫茅锚毛矛铆卯茂冒帽貌贸么玫枚梅酶霉煤没眉媒镁每美昧寐妹媚门闷们萌蒙檬盟锰猛梦孟眯醚靡糜迷谜弥米秘觅泌蜜密幂棉眠绵冕免勉娩缅面苗描瞄藐秒渺庙妙蔑灭民抿皿敏悯闽明螟鸣铭名命谬摸摹蘑模膜磨摩魔抹末莫墨默沫漠寞陌谋牟某拇牡亩姆母墓暮幕募慕木目睦牧穆拿哪呐钠那娜纳氖乃奶耐奈南男难囊挠脑恼闹淖呢馁内嫩能妮霓倪泥尼拟你匿腻逆溺蔫拈年碾撵捻念娘酿鸟尿捏聂孽啮镊镍涅您柠狞凝宁拧泞牛扭钮纽脓浓农弄奴努怒女暖虐疟挪懦糯诺哦欧鸥殴藕呕偶沤啪趴爬帕怕琶拍排牌徘湃派攀潘盘磐盼畔判叛乓庞旁耪胖抛咆刨炮袍跑泡呸胚培裴赔陪配佩沛喷盆砰抨烹澎彭蓬棚硼篷膨朋鹏捧碰坯砒霹批披劈琵毗啤脾疲皮匹痞僻屁譬篇偏片骗飘漂瓢票撇瞥拼频贫品聘乒坪苹萍平凭瓶评屏坡泼颇婆破魄迫粕剖扑铺仆莆葡菩蒲埔朴圃普浦谱曝瀑期欺栖戚妻七凄漆柒沏其棋奇歧畦崎脐齐旗祈祁骑起岂乞企启契砌器气迄弃汽泣讫掐恰洽牵扦钎铅千迁签仟谦乾黔钱钳前潜遣浅谴堑嵌欠歉枪呛腔羌墙蔷强抢橇锹敲悄桥瞧乔侨巧鞘撬翘峭俏窍切茄且怯窃钦侵亲秦琴勤芹擒禽寝沁青轻氢倾卿清擎晴氰情顷请庆琼穷秋丘邱球求囚酋泅趋区蛆曲躯屈驱渠取娶龋趣去圈颧权醛泉全痊拳犬券劝缺炔瘸却鹊榷确雀裙群然燃冉染瓤壤攘嚷让饶扰绕惹热壬仁人忍韧任认刃妊纫扔仍日戎茸蓉荣融熔溶容绒冗揉柔肉茹蠕儒孺如辱乳汝入褥软阮蕊瑞锐闰润若弱撒洒萨腮鳃塞赛三叁伞散桑嗓丧搔骚扫嫂瑟色涩森僧莎砂杀刹沙纱傻啥煞筛晒珊苫杉山删煽衫闪陕擅赡膳善汕扇缮墒伤商赏晌上尚裳梢捎稍烧芍勺韶少哨邵绍奢赊蛇舌舍赦摄射慑涉社设砷申呻伸身深娠绅神沈审婶甚肾慎渗声生甥牲升绳省盛剩胜圣师失狮施湿诗尸虱十石拾时什食蚀实识史矢使屎驶始式示士世柿事拭誓逝势是嗜噬适仕侍释饰氏市恃室视试收手首守寿授售受瘦兽蔬枢梳殊抒输叔舒淑疏书赎孰熟薯暑曙署蜀黍鼠属术述树束戍竖墅庶数漱恕刷耍摔衰甩帅栓拴霜双爽谁水睡税吮瞬顺舜说硕朔烁斯撕嘶思私司丝死肆寺嗣四伺似饲巳松耸怂颂送宋讼诵搜艘擞嗽苏酥俗素速粟僳塑溯宿诉肃酸蒜算虽隋随绥髓碎岁穗遂隧祟孙损笋蓑梭唆缩琐索锁所塌他它她塔獭挞蹋踏胎苔抬台泰酞太态汰坍摊贪瘫滩坛檀痰潭谭谈坦毯袒碳探叹炭汤塘搪堂棠膛唐糖倘躺淌趟烫掏涛滔绦萄桃逃淘陶讨套特藤腾疼誊梯剔踢锑提题蹄啼体替嚏惕涕剃屉天添填田甜恬舔腆挑条迢眺跳贴铁帖厅听烃汀廷停亭庭挺艇通桐酮瞳同铜彤童桶捅筒统痛偷投头透凸秃突图徒途涂屠土吐兔湍团推颓腿蜕褪退吞屯臀拖托脱鸵陀驮驼椭妥拓唾挖哇蛙洼娃瓦袜歪外豌弯湾玩顽丸烷完碗挽晚皖惋宛婉万腕汪王亡枉网往旺望忘妄威巍微危韦违桅围唯惟为潍维苇萎委伟伪尾纬未蔚味畏胃喂魏位渭谓尉慰卫瘟温蚊文闻纹吻稳紊问嗡翁瓮挝蜗涡窝我斡卧握沃巫呜钨乌污诬屋无芜梧吾吴毋武五捂午舞伍侮坞戊雾晤物勿务悟误昔熙析西硒矽晰嘻吸锡牺稀息希悉膝夕惜熄烯溪汐犀檄袭席习媳喜铣洗系隙戏细瞎虾匣霞辖暇峡侠狭下厦夏吓掀锨先仙鲜纤咸贤衔舷闲涎弦嫌显险现献县腺馅羡宪陷限线相厢镶香箱襄湘乡翔祥详想响享项巷橡像向象萧硝霄削哮嚣销消宵淆晓小孝校肖啸笑效楔些歇蝎鞋协挟携邪斜胁谐写械卸蟹懈泄泻谢屑薪芯锌欣辛新忻心信衅星腥猩惺兴刑型形邢行醒幸杏性姓兄凶胸匈汹雄熊休修羞朽嗅锈秀袖绣墟戌需虚嘘须徐许蓄酗叙旭序畜恤絮婿绪续轩喧宣悬旋玄选癣眩绚靴薛学穴雪血勋熏循旬询寻驯巡殉汛训讯逊迅压押鸦鸭呀丫芽牙蚜崖衙涯雅哑亚讶焉咽阉烟淹盐严研蜒岩延言颜阎炎沿奄掩眼衍演艳堰燕厌砚雁唁彦焰宴谚验殃央鸯秧杨扬佯疡羊洋阳氧仰痒养样漾邀腰妖瑶摇尧遥窑谣姚咬舀药要耀椰噎耶爷野冶也页掖业叶曳腋夜液一壹医揖铱依伊衣颐夷遗移仪胰疑沂宜姨彝椅蚁倚已乙矣以艺抑易邑屹亿役臆逸肄疫亦裔意毅忆义益溢诣议谊译异翼翌绎茵荫因殷音阴姻吟银淫寅饮尹引隐印英樱婴鹰应缨莹萤营荧蝇迎赢盈影颖硬映哟拥佣臃痈庸雍踊蛹咏泳涌永恿勇用幽优悠忧尤由邮铀犹油游酉有友右佑釉诱又幼迂淤于盂榆虞愚舆余俞逾鱼愉渝渔隅予娱雨与屿禹宇语羽玉域芋郁吁遇喻峪御愈欲狱育誉浴寓裕预豫驭鸳渊冤元垣袁原援辕园员圆猿源缘远苑愿怨院曰约越跃钥岳粤月悦阅耘云郧匀陨允运蕴酝晕韵孕匝砸杂栽哉灾宰载再在咱攒暂赞赃脏葬遭糟凿藻枣早澡蚤躁噪造皂灶燥责择则泽贼怎增憎曾赠扎喳渣札轧铡闸眨栅榨咋乍炸诈摘斋宅窄债寨瞻毡詹粘沾盏斩辗崭展蘸栈占战站湛绽樟章彰漳张掌涨杖丈帐账仗胀瘴障招昭找沼赵照罩兆肇召遮折哲蛰辙者锗蔗这浙珍斟真甄砧臻贞针侦枕疹诊震振镇阵蒸挣睁征狰争怔整拯正政帧症郑证芝枝支吱蜘知肢脂汁之织职直植殖执值侄址指止趾只旨纸志挚掷至致置帜峙制智秩稚质炙痔滞治窒中盅忠钟衷终种肿重仲众舟周州洲诌粥轴肘帚咒皱宙昼骤珠株蛛朱猪诸诛逐竹烛煮拄瞩嘱主著柱助蛀贮铸筑住注祝驻抓爪拽专砖转撰赚篆桩庄装妆撞壮状椎锥追赘坠缀谆准捉拙卓桌琢茁酌啄着灼浊兹咨资姿滋淄孜紫仔籽滓子自渍字鬃棕踪宗综总纵邹走奏揍租足卒族祖诅阻组钻纂嘴醉最罪尊遵昨左佐柞做作坐座亍丌兀丐廿卅丕亘丞鬲孬噩丨禺丿匕乇夭爻卮氐囟胤馗毓睾鼗丶亟鼐乜乩亓芈孛啬嘏仄厍厝厣厥厮靥赝匚叵匦匮匾赜卦卣刂刈刎刭刳刿剀剌剞剡剜蒯剽劂劁劐劓冂罔亻仃仉仂仨仡仫仞伛仳伢佤仵伥伧伉伫佞佧攸佚佝佟佗伲伽佶佴侑侉侃侏佾佻侪佼侬侔俦俨俪俅俚俣俜俑俟俸倩偌俳倬倏倮倭俾倜倌倥倨偾偃偕偈偎偬偻傥傧傩傺僖儆僭僬僦僮儇儋仝氽佘佥俎龠汆籴兮巽黉馘冁夔勹匍訇匐凫夙兕亠兖亳衮袤亵脔裒禀嬴蠃羸冫冱冽冼凇冖冢冥讠讦讧讪讴讵讷诂诃诋诏诎诒诓诔诖诘诙诜诟诠诤诨诩诮诰诳诶诹诼诿谀谂谄谇谌谏谑谒谔谕谖谙谛谘谝谟谠谡谥谧谪谫谮谯谲谳谵谶卩卺阝阢阡阱阪阽阼陂陉陔陟陧陬陲陴隈隍隗隰邗邛邝邙邬邡邴邳邶邺邸邰郏郅邾郐郄郇郓郦郢郜郗郛郫郯郾鄄鄢鄞鄣鄱鄯鄹酃酆刍奂劢劬劭劾哿勐勖勰叟燮矍廴凵凼鬯厶弁畚巯坌垩垡塾墼壅壑圩圬圪圳圹圮圯坜圻坂坩垅坫垆坼坻坨坭坶坳垭垤垌垲埏垧垴垓垠埕埘埚埙埒垸埴埯埸埤埝堋堍埽埭堀堞堙塄堠塥塬墁墉墚墀馨鼙懿艹艽艿芏芊芨芄芎芑芗芙芫芸芾芰苈苊苣芘芷芮苋苌苁芩芴芡芪芟苄苎芤苡茉苷苤茏茇苜苴苒苘茌苻苓茑茚茆茔茕苠苕茜荑荛荜茈莒茼茴茱莛荞茯荏荇荃荟荀茗荠茭茺茳荦荥荨茛荩荬荪荭荮莰荸莳莴莠莪莓莜莅荼莶莩荽莸荻莘莞莨莺莼菁萁菥菘堇萘萋菝菽菖萜萸萑萆菔菟萏萃菸菹菪菅菀萦菰菡葜葑葚葙葳蒇蒈葺蒉葸萼葆葩葶蒌蒎萱葭蓁蓍蓐蓦蒽蓓蓊蒿蒺蓠蒡蒹蒴蒗蓥蓣蔌甍蔸蓰蔹蔟蔺蕖蔻蓿蓼蕙蕈蕨蕤蕞蕺瞢蕃蕲蕻薤薨薇薏蕹薮薜薅薹薷薰藓藁藜藿蘧蘅蘩蘖蘼廾弈夼奁耷奕奚奘匏尢尥尬尴扌扪抟抻拊拚拗拮挢拶挹捋捃掭揶捱捺掎掴捭掬掊捩掮掼揲揸揠揿揄揞揎摒揆掾摅摁搋搛搠搌搦搡摞撄摭撖摺撷撸撙撺擀擐擗擤擢攉攥攮弋忒甙弑卟叱叽叩叨叻吒吖吆呋呒呓呔呖呃吡呗呙吣吲咂咔呷呱呤咚咛咄呶呦咝哐咭哂咴哒咧咦哓哔呲咣哕咻咿哌哙哚哜咩咪咤哝哏哞唛哧唠哽唔哳唢唣唏唑唧唪啧喏喵啉啭啁啕唿啐唼唷啖啵啶啷唳唰啜喋嗒喃喱喹喈喁喟啾嗖喑啻嗟喽喾喔喙嗪嗷嗉嘟嗑嗫嗬嗔嗦嗝嗄嗯嗥嗲嗳嗌嗍嗨嗵嗤辔嘞嘈嘌嘁嘤嘣嗾嘀嘧嘭噘嘹噗嘬噍噢噙噜噌噔嚆噤噱噫噻噼嚅嚓嚯囔囗囝囡囵囫囹囿圄圊圉圜帏帙帔帑帱帻帼帷幄幔幛幞幡岌屺岍岐岖岈岘岙岑岚岜岵岢岽岬岫岱岣峁岷峄峒峤峋峥崂崃崧崦崮崤崞崆崛嵘崾崴崽嵬嵛嵯嵝嵫嵋嵊嵩嵴嶂嶙嶝豳嶷巅彳彷徂徇徉後徕徙徜徨徭徵徼衢彡犭犰犴犷犸狃狁狎狍狒狨狯狩狲狴狷猁狳猃狺狻猗猓猡猊猞猝猕猢猹猥猬猸猱獐獍獗獠獬獯獾舛夥飧夤夂饣饧饨饩饪饫饬饴饷饽馀馄馇馊馍馐馑馓馔馕庀庑庋庖庥庠庹庵庾庳赓廒廑廛廨廪膺忄忉忖忏怃忮怄忡忤忾怅怆忪忭忸怙怵怦怛怏怍怩怫怊怿怡恸恹恻恺恂恪恽悖悚悭悝悃悒悌悛惬悻悱惝惘惆惚悴愠愦愕愣惴愀愎愫慊慵憬憔憧憷懔懵忝隳闩闫闱闳闵闶闼闾阃阄阆阈阊阋阌阍阏阒阕阖阗阙阚丬爿戕氵汔汜汊沣沅沐沔沌汨汩汴汶沆沩泐泔沭泷泸泱泗沲泠泖泺泫泮沱泓泯泾洹洧洌浃浈洇洄洙洎洫浍洮洵洚浏浒浔洳涑浯涞涠浞涓涔浜浠浼浣渚淇淅淞渎涿淠渑淦淝淙渖涫渌涮渫湮湎湫溲湟溆湓湔渲渥湄滟溱溘滠漭滢溥溧溽溻溷滗溴滏溏滂溟潢潆潇漤漕滹漯漶潋潴漪漉漩澉澍澌潸潲潼潺濑濉澧澹澶濂濡濮濞濠濯瀚瀣瀛瀹瀵灏灞宀宄宕宓宥宸甯骞搴寤寮褰寰蹇謇辶迓迕迥迮迤迩迦迳迨逅逄逋逦逑逍逖逡逵逶逭逯遄遑遒遐遨遘遢遛暹遴遽邂邈邃邋彐彗彖彘尻咫屐屙孱屣屦羼弪弩弭艴弼鬻屮妁妃妍妩妪妣妗姊妫妞妤姒妲妯姗妾娅娆姝娈姣姘姹娌娉娲娴娑娣娓婀婧婊婕娼婢婵胬媪媛婷婺媾嫫媲嫒嫔媸嫠嫣嫱嫖嫦嫘嫜嬉嬗嬖嬲嬷孀尕尜孚孥孳孑孓孢驵驷驸驺驿驽骀骁骅骈骊骐骒骓骖骘骛骜骝骟骠骢骣骥骧纟纡纣纥纨纩纭纰纾绀绁绂绉绋绌绐绔绗绛绠绡绨绫绮绯绱绲缍绶绺绻绾缁缂缃缇缈缋缌缏缑缒缗缙缜缛缟缡缢缣缤缥缦缧缪缫缬缭缯缰缱缲缳缵幺畿巛甾邕玎玑玮玢玟珏珂珑玷玳珀珉珈珥珙顼琊珩珧珞玺珲琏琪瑛琦琥琨琰琮琬琛琚瑁瑜瑗瑕瑙瑷瑭瑾璜璎璀璁璇璋璞璨璩璐璧瓒璺韪韫韬杌杓杞杈杩枥枇杪杳枘枧杵枨枞枭枋杷杼柰栉柘栊柩枰栌柙枵柚枳柝栀柃枸柢栎柁柽栲栳桠桡桎桢桄桤梃栝桕桦桁桧桀栾桊桉栩梵梏桴桷梓桫棂楮棼椟椠棹椤棰椋椁楗棣椐楱椹楠楂楝榄楫榀榘楸椴槌榇榈槎榉楦楣楹榛榧榻榫榭槔榱槁槊槟榕槠榍槿樯槭樗樘橥槲橄樾檠橐橛樵檎橹樽樨橘橼檑檐檩檗檫猷獒殁殂殇殄殒殓殍殚殛殡殪轫轭轱轲轳轵轶轸轷轹轺轼轾辁辂辄辇辋辍辎辏辘辚軎戋戗戛戟戢戡戥戤戬臧瓯瓴瓿甏甑甓攴旮旯旰昊昙杲昃昕昀炅曷昝昴昱昶昵耆晟晔晁晏晖晡晗晷暄暌暧暝暾曛曜曦曩贲贳贶贻贽赀赅赆赈赉赇赍赕赙觇觊觋觌觎觏觐觑牮犟牝牦牯牾牿犄犋犍犏犒挈挲掰搿擘耄毪毳毽毵毹氅氇氆氍氕氘氙氚氡氩氤氪氲攵敕敫牍牒牖爰虢刖肟肜肓肼朊肽肱肫肭肴肷胧胨胩胪胛胂胄胙胍胗朐胝胫胱胴胭脍脎胲胼朕脒豚脶脞脬脘脲腈腌腓腴腙腚腱腠腩腼腽腭腧塍媵膈膂膑滕膣膪臌朦臊膻臁膦欤欷欹歃歆歙飑飒飓飕飙飚殳彀毂觳斐齑斓於旆旄旃旌旎旒旖炀炜炖炝炻烀炷炫炱烨烊焐焓焖焯焱煳煜煨煅煲煊煸煺熘熳熵熨熠燠燔燧燹爝爨灬焘煦熹戾戽扃扈扉礻祀祆祉祛祜祓祚祢祗祠祯祧祺禅禊禚禧禳忑忐怼恝恚恧恁恙恣悫愆愍慝憩憝懋懑戆肀聿沓泶淼矶矸砀砉砗砘砑斫砭砜砝砹砺砻砟砼砥砬砣砩硎硭硖硗砦硐硇硌硪碛碓碚碇碜碡碣碲碹碥磔磙磉磬磲礅磴礓礤礞礴龛黹黻黼盱眄眍盹眇眈眚眢眙眭眦眵眸睐睑睇睃睚睨睢睥睿瞍睽瞀瞌瞑瞟瞠瞰瞵瞽町畀畎畋畈畛畲畹疃罘罡罟詈罨罴罱罹羁罾盍盥蠲钅钆钇钋钊钌钍钏钐钔钗钕钚钛钜钣钤钫钪钭钬钯钰钲钴钶钷钸钹钺钼钽钿铄铈铉铊铋铌铍铎铐铑铒铕铖铗铙铘铛铞铟铠铢铤铥铧铨铪铩铫铮铯铳铴铵铷铹铼铽铿锃锂锆锇锉锊锍锎锏锒锓锔锕锖锘锛锝锞锟锢锪锫锩锬锱锲锴锶锷锸锼锾锿镂锵镄镅镆镉镌镎镏镒镓镔镖镗镘镙镛镞镟镝镡镢镤镥镦镧镨镩镪镫镬镯镱镲镳锺矧矬雉秕秭秣秫稆嵇稃稂稞稔稹稷穑黏馥穰皈皎皓皙皤瓞瓠甬鸠鸢鸨鸩鸪鸫鸬鸲鸱鸶鸸鸷鸹鸺鸾鹁鹂鹄鹆鹇鹈鹉鹋鹌鹎鹑鹕鹗鹚鹛鹜鹞鹣鹦鹧鹨鹩鹪鹫鹬鹱鹭鹳疒疔疖疠疝疬疣疳疴疸痄疱疰痃痂痖痍痣痨痦痤痫痧瘃痱痼痿瘐瘀瘅瘌瘗瘊瘥瘘瘕瘙瘛瘼瘢瘠癀瘭瘰瘿瘵癃瘾瘳癍癞癔癜癖癫癯翊竦穸穹窀窆窈窕窦窠窬窨窭窳衤衩衲衽衿袂袢裆袷袼裉裢裎裣裥裱褚裼裨裾裰褡褙褓褛褊褴褫褶襁襦襻疋胥皲皴矜耒耔耖耜耠耢耥耦耧耩耨耱耋耵聃聆聍聒聩聱覃顸颀颃颉颌颍颏颔颚颛颞颟颡颢颥颦虍虔虬虮虿虺虼虻蚨蚍蚋蚬蚝蚧蚣蚪蚓蚩蚶蛄蚵蛎蚰蚺蚱蚯蛉蛏蚴蛩蛱蛲蛭蛳蛐蜓蛞蛴蛟蛘蛑蜃蜇蛸蜈蜊蜍蜉蜣蜻蜞蜥蜮蜚蜾蝈蜴蜱蜩蜷蜿螂蜢蝽蝾蝻蝠蝰蝌蝮螋蝓蝣蝼蝤蝙蝥螓螯螨蟒蟆螈螅螭螗螃螫蟥螬螵螳蟋蟓螽蟑蟀蟊蟛蟪蟠蟮蠖蠓蟾蠊蠛蠡蠹蠼缶罂罄罅舐竺竽笈笃笄笕笊笫笏筇笸笪笙笮笱笠笥笤笳笾笞筘筚筅筵筌筝筠筮筻筢筲筱箐箦箧箸箬箝箨箅箪箜箢箫箴篑篁篌篝篚篥篦篪簌篾篼簏簖簋簟簪簦簸籁籀臾舁舂舄臬衄舡舢舣舭舯舨舫舸舻舳舴舾艄艉艋艏艚艟艨衾袅袈裘裟襞羝羟羧羯羰羲籼敉粑粝粜粞粢粲粼粽糁糇糌糍糈糅糗糨艮暨羿翎翕翥翡翦翩翮翳糸絷綦綮繇纛麸麴赳趄趔趑趱赧赭豇豉酊酐酎酏酤酢酡酰酩酯酽酾酲酴酹醌醅醐醍醑醢醣醪醭醮醯醵醴醺豕鹾趸跫踅蹙蹩趵趿趼趺跄跖跗跚跞跎跏跛跆跬跷跸跣跹跻跤踉跽踔踝踟踬踮踣踯踺蹀踹踵踽踱蹉蹁蹂蹑蹒蹊蹰蹶蹼蹯蹴躅躏躔躐躜躞豸貂貊貅貘貔斛觖觞觚觜觥觫觯訾謦靓雩雳雯霆霁霈霏霎霪霭霰霾龀龃龅龆龇龈龉龊龌黾鼋鼍隹隼隽雎雒瞿雠銎銮鋈錾鍪鏊鎏鐾鑫鱿鲂鲅鲆鲇鲈稣鲋鲎鲐鲑鲒鲔鲕鲚鲛鲞鲟鲠鲡鲢鲣鲥鲦鲧鲨鲩鲫鲭鲮鲰鲱鲲鲳鲴鲵鲶鲷鲺鲻鲼鲽鳄鳅鳆鳇鳊鳋鳌鳍鳎鳏鳐鳓鳔鳕鳗鳘鳙鳜鳝鳟鳢靼鞅鞑鞒鞔鞯鞫鞣鞲鞴骱骰骷鹘骶骺骼髁髀髅髂髋髌髑魅魃魇魉魈魍魑飨餍餮饕饔髟髡髦髯髫髻髭髹鬈鬏鬓鬟鬣麽麾縻麂麇麈麋麒鏖麝麟黛黜黝黠黟黢黩黧黥黪黯鼢鼬鼯鼹鼷鼽鼾齄";
+const PY_IDX = "0000010101010101010101010101010202020202020202020303030404040404040404040505050505050505050505050505050505050606060606060606070707070707070707070707070707080808080808080808080808090909090a0909090909090909090909090b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0c0c0c0c0d0d0d0d0d0d0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0f0e0e0e0e0g0g0g0g0g0g0g0g0g0g0g0g0h0h0h0h0i0i0i0i0j0j0j0j0j0j0k0k0k0k0k0k0k0k0k0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0l0a0m0a0m0m0m0m0m0m0m0m0m0n0o0o0o0o0o0o0o0o0o0o0o0p0p0p0p0p0p0p0q0q0q0q0q0r0r0r0r0r0s0s0s0s0s0t0t0u0u0u0u0u0u0u0u0u0u0u0v0v0v0w0w0w0w0w0w0w0w0w0w0x0x0x0x0x0y0x0x0x0x0x0x0x0z0z0z0z0z0z0z0z0z101010101010111111111111111111111212121212121212121212121212121313131313131313131313131313131314141414141515151515151515151515151616161616161616161616161616161617181818181818181919191919191a1a1a1a1a1b1b1b1b1b1b1b1c1c1d1d1d1d1d1d1d1d1d1d1d1d1e1e1e1e1e1e1f1g1g1g1g1h1h1h1i1i1i1i1i1i1i1i1j1j1j1k1k1k1k1k1k1l1l1l1l1l1l1m1m1m1m1m1m1m1m1m1m1m1m1n1n1n1n1n1n1n1n1n1n1n1n1n1n1n1o1o1o1o1o1p1p1p1p1p1p1p1p1p1p1p1p1q1q1q1r1r1r1r1r1r1r1s1s1s1s1s1s1s1s1s1s1s1s1q1s1s1s1s1s1s1t1t1t1t1t1t1t1t1t1t1t1t1t1t1t1t1u1u1u1u1u1u1u1u1u1v1v1v1v1v1v1v1w1w1w1w1w1w1w1w1w1x1y1y1y1y1y1y1y1y1y1y1z1z1z1z1z1z1z1z20202020202020202020202020202121212121212222222223232323232323232324242424242424242424242425252525252525252525252525262727272727272727282828282828282829292929292929292929292929292929292a2a2a2a2a2a2a2a2a2a2a2b2b2b2b2b2b2b2b2b2b2b2b2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2e2f2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2g2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2h2h2i2i2i2i2i2i2j2j2j2j2j2j2j2j2j2j2j2k2k2k2k2k2k2k2k2k2l2l2l2l2l2l2l2l2l2l2m2m2m2m2m2m2m2m2m2m2m2n2m2m2m2m2m2o2p2p2q2q2q2q2q2q2q2r2r2r2r2r2r2r2r2r2r2r2r2r2r2r2s2s2s2s2s2s2s2s2s2t2t2t2t2t2t2t2t2t2t2t2t2t2t2t2t2t2t2u2u2u2u2u2u2v2v2v2w2w2w2w2w2w2w2w2w2w2w2x2x2x2y2y2y2y2y2y2y2y2y2y2y2y2y2y2y2y2z2z2z3030303030302n313131313131313232323232323232323232323232323232323233333334343434343434343435353535353535353535343535353535353536363737373738383838383939393939393939393a3a3a3a3a3a3a3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3c3c3c3c3c3c3c3c3c3d3d3d3d3d3e3e3e313e3e3e3e3e3e3e3e3e3e3f3f3f3f3f3f3f3f3f3f3f3f3f3f3g3g3g3g3g3g3g3g3g3g3g3g3g3g3g3g3g3g3g3g3g3h3h3h3h3h3h3i3i3i3i3i3i3i3i3i3i3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3j3k3k3k3k3k3k3k3k3k3k3k3k3k3k3k3k3k3l3l3l3l3l3l3l3l3l3l3l3l3l3l3l3l3l3l3l3l3l3l3l3l3m3l3l3l3l3l3l3l3l3l3l3l3l3l3l3l3n3n3n3n3n3n3n3n3n3n3n3n3n3o3o3o3o3o3o3o3o3o3o3p3o3o3o3o3o3o3o3o3o3o3o3o3o3o3o3o3o3q3q3q3q3q3q3q3q3q3q3q3q3q3q3q3q3q3q3q3j3q3q3q3q3q3q3q3r3r3r3r3r3r3r3r3r3r3r3r3r3r3r3r3r3r3r3r3s3s3s3s3s3s3s3s3s3s3s3s3s3s3s3s3s3s3s3s3s3s3s3s3s3t3t3u3u3u3u3u3u3u3u3u3u3u3u3u3u3u3u3u3v3v3v3v3v3v3v3v3v3v3v3v3v3v3v3v3v3v3v3v3v3v3v3v3v3w3w3w3w3w3w3w3p3p3p3p3p3p3p3p3p3p3x3x3x3x3x3x3x3x3x3x3x3y3y3y2m3z3z3z3z3z3m3m3m3m3m3m40404040404040414141414242424242424242314242424242424343434344444545454546464646474747474747474848484848494949494a4a4b4b4b4b4b4b4b4b4c4c4c4c4c4c4c4c4c4c4c4d4d4d4d4e4e4e4e4f4f4f4f4f4f4f4g4g4g4h4h4h4h4h4h4h4h4h4h4h4h4h4h4h4i4i4i4i4i4i4i4j4j4j4j4j4j4j4j4j4k4l4k4k4k4k4k4k4k4k4k4k4k4m4m4m4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4n4o4p4p4p4p4p4p4p4p4p4p4p4p4p4p4q4q4q4q4q4q4q4q4q4q4q4r4r4r4r4r4r4r4r4l4r4r4r4r4s4s4s4s4s4t4t4t4t4t4t4t4t4t4t4t4t4u4u4u4u4u4u4u4u4u4u4u4u4u4u4v4v4v4v4v4v4v4v4v4v4v4w4w4w4w4w4w4w4w4w4x4x4x4x4x4x4y4y4y4y4y4y4y4y4y4y4y4y4y4y4y4y4y4y4y4y4z4z4z4z4z4z4z4z4z4z4z4z4z4z505050505050515152525252525252535353535353535353535353545454545454545454555555555555565656565656565656575757575757585858585858585858585858595a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5b5b5b5c5c5c5c5c5c5c5c5d5d5d5d5d5d5d5d5d5d5d5d5d5d5e5e5e5e5e5e5e5e5e5f5f5f5f5f5f5f5f5g5g5h5h5h5h5h5h5i5i5i5i5i5i5j5k5k5k5k5k5k5k5k5k5k5k5k5k5k5k5k5k5l5l5l5m5m5m5m5m5m5m5m5m5m5m5m5m5m5m5n5n5n5n5n5n5n5o5o5o5o5o5p5p5p5q5r5r5r5r5r5s5t5t5u5v5w5w5w5w5w5w5w5w5w5w5w5x5x5x5x5x5x5x5y5y5z5z6060606060606061626262626262636363636464646465656566676868696969696a6b6b6b6b6b6b6b6c6c6c6c6c6c6d6d6d6d6d6d6e6e6e6e6e6e6e6e6f6f6f6f6f6g6g6g6g6g6g6g6h6h6h6h6h6h6h6h6h6i6i6j6j6j6j6j6j6j6j6j6j6j6j6j6j0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f6k6k6k6k6l6l6l6l6m6m6n6n6n6n6n6o6o6o6o6o6o6o6o6o0l0l0l0l0l0l0l0l6p2g2g2g2g2g2g2g0m2g2g2g2g2g2g2g6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6q6r6r6r6s6s6s6s6s6s6s6s6s6s6s6s6s6s6s6s6s6s6s6s6s6s6t6t6t6t6t6t6t6t6u6u6u6u6u6u6u6u6u6u6u6u6u6u6u6v3k6v6v6v6w6w6w6w6w6w6w6w6w6w6w6x6x6x6x6x6x6x6x6x6x6x6x6x6y6y6z6z6z6z6z6z6z6z7070707070707070707070707071717171717171717171717272727272727272737374747474757575757576767677777878787878787878787879797a7b7b7b7b7b7b7b7b7b7b7c7c7c7d7d7d7d7d7d7d7d7d7d7e7e7f7f7f7g7g7h7h7i7i7i7j7j7j7j7k7k7k7k7l7l7l7m7m7m7m7n7n7n7o7p7q7q7q7q7q7q7q7q7q7r7r7s7s7s7s7s7s7s7s7s7s7s7s7s7s7s7s7t7t7t7t7t7t7t7t7u7u7u7u7u7u7u7u7u7u7u7v7v7v7v7v7v7v7v7v7v7v7v7w7w7w7w7w7w7w7w7w7w7w7w7w7w7w7w7x7x7x7x7x7x7x7x7x7x7x7y7y7y7y7y7y7y7y7y7y7y7y7w7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7y7z7z7z7z7z7z7z7z7z7z80808080808080808080808080808080808080808080808080808080808080808081818282828283838484848586868687878787888888888989898989898989898989891d8989898a8a8a8a8a8a8a8a8b8b8b8b8c8c8c8c8c8c8c8c8c8c8c8c8d8d8d8e8e8e8e8e8e8e8e8e8e8e8f8f8f8g8g8g8g8g8g8g8g8h8h8h8h8h8h8h8h8h8i8i8i8i8i8i8i8i8i8j8j8j8j8j8j8j8j8j8j8j8j8j8j8j8j8j8j8k8k8k8k8k8k8k8k8k8k8k8k8k8l8l8l8l8l8l8l8l8l8l8l8m8n8n8n8n8o8o8o8o8o8o8o8o8o8o8o8o8o8o8o8p8p8p8p8p8p8p8p8q8q8q8q8q8r8r8r8s8s8s8s8s8s8s8s8s8s8t8t8t8t8t8t8t8t8t8t8t8t8t8u8u8u8u8v8v8v8v8v8v8v8v8v8v8v8w8w8x8x8x8x8x8x8y8y8y8z8z8z8z8z8z8z8z8z8h8z90909090909090919192929292929292929292929292929292929393939393939393939394949494949494949494949494949494949494949494949494949494949494949495959595959595959595969696979797979797979797989898989898989898989898989898989898989898989898989898989899999999999999999999999999999999999999999999999999999999999999999999999a9a9a9a9a9a9a9a9a9a7q9a9a9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9d9d9d9e9d9d9d9d9d9d9d9d9d9d9d9d9d9d9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9g9g9g9g9g9g9g9g9g9g9h9h9h9h9h9h9h9h9h9h9h9h9h9h9h9i9i9i9i9i9i9i9j9j9j9j9j9j9j9j9j9k9k9k9k9k9k9k9k9k9k9k9k9k169k9k9k9k9k9l9l9l9l9l9l9l9l9l9l9e9e9e9e9e9e9m9m9m9m9m9m9m9m9m9m9m9m9m9m9n9n9n9n9n9n9n9n9n9n9n9n9n9n9n9n9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9o9p9p9p9p9p9p9p9p9p9p9p9p9p9p9p9p9p9q9q9q9q9q9q9q9q9q9q9q9q9q9q9q9r9r9r9r9r9r9r9r9r9r9r9r9r9r9r9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9s9t9t9t9t9t9t9t9t9t9t9t9t9t9t9t9t9u9u9u9u9u9u9u9u9u9u9u9u9u9u9u9u9u9u9v9w9w9w9w9w9w9w9w9w9w9w9w9w9w9w9x9x9x9x9x9x9x9x9x9x9x9x9x9x9x9x9x9x9x9x9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9k9y9y9y9y9y9y9y9y9y9y9y9y9y9y9y9z9z9z9z9z9z9z9z9z9z9z9z9z9z9z9z9z9z9z9za0a0a0a09qa0a0a0a0a0a1a1a1a1a1a1a1a1a1a1a1a1a2a2a2a3a3a3a3a3a3a3a4a4a4a4a5a5a5a6a6a6a6a6a6a6a6a6a6a6a6a6a6a7a7a7a7a8a9aaaa0taaabababab9nabababababa2abababacacacacacacadadadadadadadadadadadadadadadadad0y0y0y0y0y0y0y0y0y0y0y0y0y0y0yaeaeaeaeaeaeaeaeaeaeafafafafafafafafafafagagagagagagagagagagagagagagagagahahahahahahahahahahahagahahahaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiaiajajajajajajajajajajajakakakakakakakakakakakakakakalalalalalalalalalalalalalalalalalalalalalalalalalalamaeanaoaoaoaoaoaoapapapapapapapaqaqaqaqaqaqararasasasasatasasasafasasauauauauauauauauauauauauauauauavavavavavavavawawawawaxaxaxaxaxaxaxaxayayazazazazb0b0atatatabatatatat163j982i5x7i0f2p122m5r252z9y6m0e8z9q9qai1s9g9t4c9y2l8lal3j5o5g3j6q5d0b7n2ta77v1k9o3p899r9o2a0l2y4c0ga72u9x1p9s953s472y3z4f3j7s92496l3p6u3i9s3t93781w0y4l7i2m5m789y0f9n90980x0q40al623y9x9s2s8t8z5w3k3j5o9x483mal9s8q0v3o645l159o4n6z4n9y6o9w6q2d6s7h6das8053970e8o2w453v2c9o9f3j94av4x8k0j6913993s3l3o3u8t9l1n8t8y7v6saxa01h1s999m39300w4c092g392e2e8c898u9o0a2z589f506p0k9u534k0k3b4s9b8a5daj5i9o3q397s6b3v5s2t351sae709s4b4k2u3q3g7w2s71ah3h9k6u2l4bb1awas949y7w0w8e113l9e9r259y9l021sau6k5k1o8c7y5daf3la96u3p9oad113q3r2e986s3s071tat0f9h2iai60aw1a0f943f9499326y4b57982a0k0f0b9r1s8i3kaial496v3ea14n9u2l992e0f8j9o3w9o9t0y0l7saw4u2d163e55707u352m5c9k9f8b9f3p9t6s1o0x890g0c6z0c2528803j9w3594982mag4b0f9s4n6q072j4w1t4y101s8z5w5m049n1v1y3z7s7t5r2i9t127y309m4s9zai029s0f5x6j8v7m1m471v9t4m3a2m9z569w4q139g0f9s0r3o5o206s3j929i6q9c2e9oa12b3j4n253v0eai7f9b0x1e6w986s6q7s0gal469s5k2j6m4w055m3v746x132e4u5z9t589u6y5h7u6s8o760e1d3v8t3gal8s6u2e789h713g9m5i3j3o143n539h9m2p3r558f39ak3m0e7y979x255a9x4n8v9b2e8e9x1s7w2w4i9u1b3s6q998a3r5o6q05800x8r9y3e0e2e8v1n1i9oax1o3l929u2t326r2d789c940w3z6q4c9925096c8s4x6d9l3kag7y7d5k260b96343j4n083l884i9u9y8c5c1z994p1g4t70469k4r3g9m3p7faz3j5c0a6q399f39949s968b0e348i7d9m9b2l4n3i703829605d2r9s4b4p1l9s99a56g934r2h2j7z5b8w112e6e043q3oa29s4z3x8p9r015n3j2v063v6p4s6s2w1vab9n6w9y029l0k4c9z8026173l88ad697l539uai32af9f4yb01h2j3e0f9has3iay5q9s8m1m7y0m133j461p4lab009q2eb29s1m4n250e0b306w9ta23y9a2t4u1y62245r9x894b3j7w3g1l4s9s9d0e1d2x3g9j9s6d49243j5g5dab642p5l55134j2q98ab8ga699at3j2da7695f4taoae8l3b1i7q9v1n0a1w4i4n81171v1l5p4n4c3q9w4c3u8b9t133q4x476a3g6w048c20426035118g2m7qb334b401018g318t136h4k0r6l6q9u0d8b1s5d6j3p4r2gat3o6a6w4y0t1r343r9e9s7j0f7d0n3i5q943l5p523b4u9x9y6x9y3e94ai6h8k15a7309497560y2e293j6q6s6q709n9b04b54h053b421y3k9j1m2s585h9s1y3o9mah4j4g8a9o2t9d30453p7b9q91a3949y1k4xau5a7x8a3j0y4t1r0j9s1t136f1g9m9p3a4g990x3f9qai3o707s716z022x5463a19a6g2b7b497z8f0e3w4n9y9b9t8d9s30535w7v1g5d3b0u94945a5r0y3s3p4r9f9m3e183i8f9tai7y9h8y99789y139s9c0a9y3h0u8b5k9j3r7kao5q0f982y6g9j9c8z029y0e2q043r0w9f4t9u9g1p1j0w98ai6b14983z0x198a0g633b166j1l9pat5w2e0z9s9s8t9o0s3z9m42a10b8a6s4c4d9s8o716v9h2b0x93153b1ia14c254maq6u0e8c6s9w3s6u14164t5c8p3g839o94395h408h4z4d3u4i9y0x99953h9o7072358p723m6t6e6t866q890u2d9z5m5e235d2t0g9533944l2j804w4y9p898z4u58539l6e8z395h3s3e944s3kag9t3gal3j9k3g8l9m3n4v3b9m7d8c984g94as3wb508995a3eal6q998a20as0f5e2j2b1e7w2w4y839f9o5e3o8b3f9k6i3l9l975a9o6w427v579u2g4n7d8h3h0e9j2e8k6f5i3f9u9d4h0r3b533e4pal9s4y9l2j80897s7u8t0w4g8e4n1n0w4p7d2g0e34as329f9ua02c34055e2y1o5d9x11626s6s984r6s3e3l3l1c9n983ta79s273k3s1m3a6f0m4n6z9d8o734c943e4y183f6z9a042s8h4v9b4t3v9f5f8e4f3j3g8wai41ai3j250w993v0w3s655d2e0e9y10882b9o989y0e3rau2y639y891lak7s6v9n7680503o6n0u4n6o909b8g1s94253s0h3q0x0e0w65049z8s982s5k0f016n134n9o6t6l0x4k0y997s0e5z5k842h2h2e65au3q3p09a5892eaw9s651m9d3c6k4n6q42aq0pai98044v7s0h1e0w3j9c899yak35924ba10f802j9f2eak2e161m47333n2q9d8o4u6q2b7t2z247z4v7192au429c8o5f3g890g2saq5h3rag7d2l4n9s3l0j6l564k5l7m9f4raa3n6s6u3eay9q3j18a39w1w3j940j953p424w1t1m0l5h3k272r9k9n389q53993h4p6q9u6q3b4d9o1e92113v589y9z9a5r018k3r3f9u1i1e9l0y2g0p704y0ea49594a18l980h6q0u544n0f5f9q7f3l16121e9d2a6cal5oaiaf4w3u6o4y9a9d9xai8zai4u2s1s4n8z12414j9n76aiag2x6q8s2u3u3c382y3q503w029k292t2e3pau8g4u162c206sae531a4q303l1s3vaw7w5pab4p4h3j6n3v6z211a114z0u3v9l5a9uag2b8h8f9f2l1i2l880j7bal9f3r6t6q168kal3b2ja06x8z3p6u6w4yb0993v9z4k9o4t0a0u9x045k1g7t8pa14p6l1n3j0j9s78252t424yai9sag3b4n9q7yai714yaf5x931cau1f4y4t943l6t3k3j3j3m1r2i3la56b4u0m0daa0f2g2h4f2j348j2la79ga13t35a4589y0x5w6q129r0z9o3g0m322y9l4c015i8y9m9q995q0c7y4b9saiau2i3rag4g6z3j1n2e0w3j991s9y2s3r703l3n6n582t982t3j3v3l6k416v7i062m0a585m1i3l7k800x4y2g706m1p9b181y9n9t42a12g133o201v9x9z30a0977b3f3s7e8i2rar5n9q6s4w1y3y4y3k7wakat2uag70ai3s2x1y9o497i316kag5d8y531k6g925z3s9o2b9yav1w3l1f5p5e902580129u2m4z0j8nai172t5c7m7s4p4t9y996q7q9g7v0h7i3v8b0h0h802s2t3b2b3j4h9y6h58ad3s5w4v9s9p94236t7y3bal9l8i9r9p98325b0z9o3b9y9421099l0g8x4v567ta19s9y298e9b3p1h0h8l9k994n3b3t3b2b7y899bai703b2eat5dai1dag8q6q0w99as99758m8j223k3g665u9pau726s5h8m6q22585b2k9y9y1l9e5f3j2j1o3c10239nas0g2d28014n4wab8t1s4f8z2e9h579a6uac1y5r2m976q220b1w11ak3q1s9l0gaf2z7l6x70231r3n0n5c0a3mai2e2e9k5e46235f1n7x9z9s8eau135l4g3l1s8g9n5w8e0f7f8b4c58425i6l123m4t2t8s0e718p29ag7v928w2e2k2t4n9o0f4h4n3jaa352w3w3r2h9s0lae4r8v187s5b0v660m8i3v076s2a401z3i059yah2t420l0m0aa05m8j1t887y9l8h0e5w0f24414j279x123k5r9r1o1u9t3zal8s1x3c712n7q1uah7n148k027d4j4g8m44aa4n2l251k514v3z3l4i6w3v006t690c1q424d2t3i6h3w8jau6v3z89250u8b3e014x6t2b5a5k2m3w5n4v9s3k0j0h8k56539wax9l1s0w3p2g4y234h2g1h6t1r3ias9s0u0haj7w1kai0eau5k804z3j2e4i4278ag3j7n5x2e752y3o34990l1v3b9w3u9z09ag2t1y4y70138927ai2u9j500a4n2t9y9b8o985f020b1b3b251d5a989q3l9uaf4v4r3o3u9y3b4y2w5s1w3q4n7s4n9x2j421nab6gal9l3k9n9sai4j981k9b7qal2b2t949y9y1n4f9s3a0v4x3k7m135k073j3f0h539uac4w9t15074g9s1t0f1t709s8a996yar0g9q8q1z429y9t3v9y9s0u5n783r5a6e1o6r2m434p124p3l0h168o0e3v241l0b094z0g4h13af6t7d6e0f9k3x1j3r4kau0z893i4j8k6b4x3nb65k1v1w1n4u62304c048j326q333q359u423225ao60567l347d6n3b6s6z3j0v3g2m5c2e0f7f9b343q2r1z9t13322t354n9x74ab6z4u129x6y3k5rai89708s4e6q3o9p5l7waf7u984n162e6t6x6q999y2b30309s0f8q71924i5c1b7b5p2e4c422e8b9y9x4x6z0g586w045657549z99138k6f7y3f0r6l8k999caj0y82586j3g6e7s3i5c0w4p5g4n20702f9u6x9a7yal9y3j203j3laeau3b6y0l1l7xa72s4n898q3k0g13460e9b9o71aha17y2k6c7u9d6xa76val7h6s8z0e1n459z9dag4c3f3a2s2b4n0e138c5g1z4y212y1ta41r0a4gak9y9y14996066187s9s0eaj072a2m4yala7997u945c7z0r145c6w5z3k6z7q0e1s6t8g3q8k999b5d054n8q99au0p4tav7k3aa41d9k7c6z3n2p3j9s4u99al2b3l6k359s5dai6q6x9q1p2e703u3v4saua45paf3n131w2jak9s2tat8z9b5iai9o7y128v4k4d6h3b8o9k318k4j0m3o993v4n9m7y1k236y9e1g0i098h3l2e6tai2e7s4n8z3k0a8i4c6u0e9b9b3j3o4q3j1c3d13ai1t0aai3l1v17aj3v241k6k7c606e6q163p2g291gal4t0w4say9fai1u5k9j5k0f3b3p7t2tau2r8caiau6x3s9y4n958s3j6h2b7q9t019b55113v098qau9t9y1c975h9z8zaq8f3w3v5370156y5098a45l044v0b9g9x2a056o5x4y8c2e3a8i2y3q94273j3o9c9m2q4n4p3l7y8q2z7q3e3j6x4uaw2b4d0x2t5w5x1u7yau2c1v256z2e3f0g7m046q8h2w9q4l0h9e565h9w2y7sb04n1l9p1l6u563l3v7c2s0b3q8u472t1s3a2m420e4x6r4a0j205a059o4q9d93139c9o8r8l9w0h4d58748q3jau9j713u0j3e4s5k3g5d3j3xal5d6q047v4t1m169x9a9s70204n6x0p022c9x989o996z32ab";
+const PY_SYL = ["a","ai","an","ang","ao","ba","bai","ban","bang","bao","bo","bei","ben","beng","bi","pi","bian","biao","bie","bin","bing","po","bu","ca","cai","can","cang","cao","ce","ceng","cha","chai","chan","chang","zhang","chao","che","chen","cheng","chi","chong","chou","chu","chuai","chuan","chuang","chui","chun","chuo","ci","cong","cou","cu","cuan","cui","cun","cuo","da","dai","dan","dang","dao","de","deng","di","dian","diao","die","ding","diu","dong","dou","du","duan","dui","dun","duo","e","en","er","fa","fan","fang","fei","fen","feng","fu","fou","pu","ga","gai","gan","gang","gao","ge","ha","gei","gen","geng","gong","gou","gu","gua","guai","guan","guang","gui","gun","guo","hai","han","hang","hao","he","hei","hen","heng","hong","hou","hu","hua","huai","huan","huang","hui","hun","huo","ji","jia","jian","kan","jiang","jiao","jue","jie","jin","jing","jiong","jiu","ju","juan","jun","ka","kai","kang","kao","ke","ken","keng","kong","kou","ku","kua","kuai","kuan","kuang","kui","kun","kuo","la","lai","lan","lang","lao","lei","le","leng","li","lia","lian","liang","liao","lie","lin","ling","liu","long","lou","lu","lv","luan","lve","lun","luo","ma","mai","man","mang","mao","me","mei","men","meng","mi","mian","miao","mie","min","ming","miu","mo","mou","mu","na","nai","nan","nang","nao","ne","nei","nen","neng","ni","nian","niang","niao","nie","nin","ning","niu","nong","nu","nv","nuan","nve","nuo","o","ou","pa","pai","pan","pang","pao","pei","pen","peng","pian","piao","pie","pin","ping","pou","qi","qia","qian","qiang","qiao","qie","qin","qing","qiong","qiu","qu","quan","que","qun","ran","rang","rao","re","ren","reng","ri","rong","rou","ru","ruan","rui","run","ruo","sa","sai","san","sang","sao","se","sen","seng","sha","shai","shan","shang","shao","she","shen","sheng","shi","shou","shu","shua","shuai","shuan","shuang","shei","shui","shun","shuo","si","song","sou","su","suan","sui","sun","suo","ta","tai","tan","tang","tao","te","teng","ti","tian","tiao","tie","ting","tong","tou","tu","tuan","tui","tun","tuo","wa","wai","wan","wang","wei","wen","weng","wo","wu","xi","xia","xian","xiang","xiao","xue","xie","xin","xing","xiong","xiu","xu","xuan","xun","ya","yan","yang","yao","ye","yi","yin","ying","yo","yong","you","yu","yuan","yue","yun","za","zai","zan","zang","zao","ze","zei","zen","zeng","zha","zhai","zhan","zhao","zhe","zhen","zheng","zhi","zhong","zhou","zhu","zhua","zhuai","zhuan","zhuang","zhui","zhun","zhuo","zuo","zi","zong","zou","zu","zuan","zui","zun","ei","m","ng","dia","cen","nou"];
+
+
+const _pyCache = new Map();
+function pinyinOf(ch) {
+  let v = _pyCache.get(ch);
+  if (v !== undefined) return v;
+  const i = PY_CHARS.indexOf(ch);
+  v = i < 0 ? null : PY_SYL[parseInt(PY_IDX.substr(i * 2, 2), 36)];
+  _pyCache.set(ch, v);
+  return v;
+}
+
+/* ══════════════════════ 摩斯码表 ══════════════════════ */
+const MORSE = {
+  A:'.-', B:'-...', C:'-.-.', D:'-..', E:'.', F:'..-.', G:'--.', H:'....',
+  I:'..', J:'.---', K:'-.-', L:'.-..', M:'--', N:'-.', O:'---', P:'.--.',
+  Q:'--.-', R:'.-.', S:'...', T:'-', U:'..-', V:'...-', W:'.--', X:'-..-',
+  Y:'-.--', Z:'--..',
+  '0':'-----', '1':'.----', '2':'..---', '3':'...--', '4':'....-',
+  '5':'.....', '6':'-....', '7':'--...', '8':'---..', '9':'----.',
+  '.':'.-.-.-', ',':'--..--', '?':'..--..', "'":'.----.', '!':'-.-.--',
+  '/':'-..-.', '(':'-.--.', ')':'-.--.-', '&':'.-...', ':':'---...',
+  ';':'-.-.-.', '=':'-...-', '+':'.-.-.', '-':'-....-', '_':'..--.-',
+  '"':'.-..-.', '$':'...-..-', '@':'.--.-.'
+};
+
+/* ══════════════════════ 文本 → 发信单元 ══════════════════════ */
+const MORSE_REV = Object.create(null);
+for (const k in MORSE) if (MORSE_REV[MORSE[k]] === undefined) MORSE_REV[MORSE[k]] = k;
+
+// 返回 { chars:[{ch,py,code,odd}], units:[{ci,g,code}] }
+function buildPlan(raw) {
+  const chars = [], units = [];
+  let group = 0, newGroup = true;
+
+  for (const ch of String(raw)) {
+    if (/\s/.test(ch)) { newGroup = true; continue; }
+
+    if (newGroup && units.length) group++;
+    newGroup = false;
+
+    let letters = null, py = '', odd = false;
+    const up = ch.toUpperCase();
+
+    if (MORSE[up] !== undefined && /[A-Z0-9.,?!'\/()&:;=+\-_"$@]/.test(up)) {
+      letters = [up]; py = '';
+    } else {
+      const p = pinyinOf(ch);
+      if (p) { letters = p.toUpperCase().split(''); py = p; newGroup = true; }
+      else {
+        // 兜底：按 Unicode 码位发送，如 U+8AAA
+        const hex = ch.codePointAt(0).toString(16).toUpperCase();
+        letters = ('U' + hex).split('');
+        py = 'U+' + hex; odd = true; newGroup = true;
+      }
+    }
+    if (!letters) continue;
+
+    const ci = chars.length;
+    chars.push({ ch, py, code: letters.map(l => MORSE[l] || '').join(' '), odd });
+    for (const l of letters) {
+      const code = MORSE[l];
+      if (code) units.push({ ci, g: group, code });
+    }
+  }
+  return { chars, units };
+}
+
+// 展开为时间轴（u 为单位时长）
+function toTokens(units) {
+  const t = [];
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (i > 0) t.push({ on: false, u: units[i - 1].g === u.g ? 3 : 7, ci: u.ci });
+    for (let j = 0; j < u.code.length; j++) {
+      if (j > 0) t.push({ on: false, u: 1, ci: u.ci });
+      t.push({ on: true, u: u.code[j] === '-' ? 3 : 1, ci: u.ci });
+    }
+  }
+  return t;
+}
+
+// 人类可读的摩斯串（字母空格，词 / ）
+function toPlain(units) {
+  let s = '', lastG = -1;
+  for (const u of units) {
+    if (lastG === -1) s += u.code;
+    else s += (u.g === lastG ? ' ' : ' / ') + u.code;
+    lastG = u.g;
+  }
+  return s;
+}
+
+/* ══════════════════════ 灯光控制 ══════════════════════ */
+const flashEl = document.getElementById('flash');
+const Light = {
+  mode: 'auto',        // auto | torch | screen
+  track: null,
+  native: false,       // 装成 APK 时走原生桥
+  state: 'idle',       // idle | ok | denied | unsupported | nocam
+  on: false,
+  async init() {
+    // 原生桥优先：setTorchMode 有明确返回值，不会静默失败
+    if (window.Native && window.Native.hasTorch && window.Native.hasTorch()) {
+      this.native = true;
+      this.state = 'ok';
+      return this.state;
+    }
+    if (this._inited) return this.state;
+    this._inited = true;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      this.state = 'unsupported'; return this.state;
+    }
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } }
+      });
+      const t = s.getVideoTracks()[0];
+      const caps = (t.getCapabilities && t.getCapabilities()) || {};
+      if (!caps.torch) { t.stop(); this.state = 'unsupported'; return this.state; }
+      this.track = t;
+      const v = document.createElement('video');
+      v.srcObject = s; v.muted = true; v.playsInline = true;
+      v.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';
+      document.body.appendChild(v);
+      v.play().catch(() => {});
+      this.state = 'ok';
+    } catch (e) {
+      this.state = (e && e.name === 'NotAllowedError') ? 'denied' : 'nocam';
+    }
+    return this.state;
+  },
+  set(on) {
+    if (on === this.on) return;
+    this.on = on;
+    if (this.native) {
+      try { window.Native.setTorch(on); } catch (e) {}
+      return;
+    }
+    if (this.track && this.mode !== 'screen') {
+      try { this.track.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {}); } catch (e) {}
+    }
+    // 网页版兜底：回读确认手电真的开了，没开就改用屏幕闪光
+    if (on && this.track && this.mode !== 'screen') {
+      setTimeout(() => {
+        let ok = false;
+        try { ok = this.track.getSettings().torch === true; } catch (e) {}
+        if (!ok) {
+          this.native = false;
+          this.failed = true;
+          flashEl.style.opacity = this.on ? '1' : '0';
+          if (typeof onTorchFailed === 'function') onTorchFailed();
+        }
+      }, 60);
+    }
+    if (this.mode !== 'torch' || !this.track || this.failed) {
+      flashEl.style.opacity = on ? '1' : '0';
+    }
+  },
+  async off() {
+    this.set(false);
+    if (this.track) {
+      try { await this.track.applyConstraints({ advanced: [{ torch: false }] }); } catch (e) {}
+    }
+  }
+};
+
+/* ══════════════════════ 播放器 ══════════════════════ */
+const Player = {
+  playing: false, tokens: [], starts: [], total: 0, timers: [],
+  raf: 0, t0: 0, wpm: 10, unit: 120,
+
+  start(tokens, wpm, hooks) {
+    this.stop(true);
+    if (!tokens.length) return;
+    this.tokens = tokens;
+    this.wpm = wpm;
+    this.unit = 1200 / wpm;
+    this.playing = true;
+    this.hooks = hooks || {};
+
+    this.starts = new Array(tokens.length);
+    let acc = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      this.starts[i] = acc;
+      const at = acc;
+      const on = tokens[i].on;
+      this.timers.push(setTimeout(() => Light.set(on), at));
+      acc += tokens[i].u * this.unit;
+    }
+    this.total = acc;
+    this.t0 = performance.now();
+    this.timers.push(setTimeout(() => this.finish(), acc));
+
+    const tick = () => {
+      if (!this.playing) return;
+      this.raf = requestAnimationFrame(tick);
+      this.paintUI();
+    };
+    this.raf = requestAnimationFrame(tick);
+  },
+
+  currentIndex(elapsed) {
+    const s = this.starts;
+    let lo = 0, hi = s.length - 1, ans = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (s[mid] <= elapsed) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return ans;
+  },
+
+  paintUI() {
+    if (!this.playing) return;
+    const el = performance.now() - this.t0;
+    if (el > this.total + 400) { this.finish(); return; }
+    const i = this.currentIndex(Math.min(el, this.total));
+    const tok = this.tokens[i];
+    const litNow = tok.on && el < this.total;
+
+    dom.dot.classList.toggle('lit', litNow && tok.u === 1);
+    dom.dash.classList.toggle('lit', litNow && tok.u === 3);
+    if (this.hooks.onChar) this.hooks.onChar(tok.ci);
+
+    if (i !== this._lastTok) { this._lastTok = i; }
+  },
+
+  stop(silent) {
+    for (const t of this.timers) clearTimeout(t);
+    this.timers = [];
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.playing = false;
+    Light.off();
+    dom.dot.classList.remove('lit');
+    dom.dash.classList.remove('lit');
+    if (!silent && this.hooks && this.hooks.onEnd) this.hooks.onEnd();
+  },
+
+  finish() {
+    if (!this.playing) return;
+    this.stop(true);
+    if (this.hooks && this.hooks.onEnd) this.hooks.onEnd();
+  }
+};
+
+/* ══════════════════════ DOM 速记 ══════════════════════ */
+const $ = s => document.querySelector(s);
+const dom = {
+  txt: $('#txt'), preview: $('#preview'), cnt: $('#cnt'),
+  morse: $('#morse'), preview2: $('#preview2'),
+  wpm: $('#wpm'), wpmv: $('#wpmv'),
+  go: $('#go'), hint: $('#hint'),
+  live: $('#live'), dot: $('#symDot'), dash: $('#symDash'),
+  mode: $('#mode'), legend: $('#legendGrid')
+};
+
+let tab = 'text';
+let curPlan = null;
+
+/* ══════════════════════ 渲染 ══════════════════════ */
+function renderPreview(plan) {
+  const box = tab === 'text' ? dom.preview : dom.preview2;
+  if (!plan.chars.length) { box.innerHTML = ''; return; }
+  let html = '';
+  for (let i = 0; i < plan.chars.length; i++) {
+    const c = plan.chars[i];
+    html += '<div class="chip' + (c.odd ? ' odd' : '') + '" data-ci="' + i + '">'
+          + '<div class="py">' + (c.py ? esc(c.py) : '&nbsp;') + '</div>'
+          + '<div class="ch">' + esc(c.ch) + '</div>'
+          + '<div class="mo">' + (c.code || '—') + '</div></div>';
+  }
+  box.innerHTML = html;
+}
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function parseCustom(str) {
+  const norm = String(str).replace(/[·•]/g, '.').replace(/[—–_−]/g, '-');
+  const chars = [], units = [];
+  const words = norm.split('/');
+  for (let w = 0; w < words.length; w++) {
+    const letters = words[w].trim().split(/\s+/).filter(Boolean);
+    if (letters.length) {
+      const g = w;
+      for (const L of letters) {
+        const code = L.replace(/[^.-]/g, '');
+        if (!code) continue;
+        const ci = chars.length;
+        chars.push({ ch: MORSE_REV[code] || '·', py: '', code, odd: false });
+        units.push({ ci, g, code });
+      }
+    }
+  }
+  return { chars, units };
+}
+
+/* ══════════════════════ 状态刷新 ══════════════════════ */
+function refresh() {
+  const src = tab === 'text' ? dom.txt.value : dom.morse.value;
+  curPlan = tab === 'text' ? buildPlan(src) : parseCustom(src);
+
+  if (tab === 'text') {
+    dom.cnt.textContent = Array.from(src.replace(/\s/g, '')).length + ' 个字';
+  }
+  renderPreview(curPlan);
+
+  const n = curPlan.units.length;
+  if (!Player.playing) {
+    dom.go.disabled = n === 0;
+    dom.go.textContent = '开始发送';
+  }
+}
+
+function setHint(msg, warn) {
+  dom.hint.textContent = msg;
+  dom.hint.classList.toggle('warn', !!warn);
+}
+
+/* ══════════════════════ 发送 ══════════════════════ */
+async function send() {
+  if (Player.playing) { Player.stop(); return; }
+  const units = curPlan.units;
+  if (!units.length) return;
+
+  // 手电模式下首次点击时申请权限
+  if (Light.mode !== 'screen') {
+    const st = await Light.init();
+    if (st !== 'ok') {
+      if (st === 'unsupported' || st === 'nocam') {
+        Light.mode = 'screen'; syncModeUI();
+        setHint('这台设备没有手电 API，已自动切到屏幕闪光', true);
+      } else if (st === 'denied') {
+        setHint('相机权限被拒绝，这次用屏幕闪光', true);
+        Light.mode = 'screen'; syncModeUI();
+      }
+    }
+  }
+
+  const wpm = +dom.wpm.value;
+  const tokens = toTokens(units);
+
+  dom.go.classList.add('stop');
+  dom.go.textContent = '停止';
+  dom.live.classList.add('on');
+  setHint(Light.mode === 'screen' ? '屏幕正在闪光 · 请对准对方' : '手电正在发送 · 请对准对方');
+
+  Player._lastTok = -1;
+  Player.start(tokens, wpm, {
+    onChar(ci) {
+      if (Player._ci === ci) return;
+      Player._ci = ci;
+      const box = tab === 'text' ? dom.preview : dom.preview2;
+      box.querySelectorAll('.chip.hit').forEach(e => e.classList.remove('hit'));
+      const el = box.querySelector('.chip[data-ci="' + ci + '"]');
+      if (el) el.classList.add('hit');
+    },
+    onEnd() {
+      Player._ci = -1;
+      dom.go.classList.remove('stop');
+      dom.go.textContent = '开始发送';
+      dom.live.classList.remove('on');
+      dom.dot.classList.remove('lit'); dom.dash.classList.remove('lit');
+      setHint('发送完毕 · 可再次发送');
+      refresh();
+    }
+  });
+}
+
+/* ══════════════════════ 事件 ══════════════════════ */
+dom.txt.addEventListener('input', refresh);
+dom.morse.addEventListener('input', refresh);
+
+document.querySelectorAll('.tabs button').forEach(b => {
+  b.addEventListener('click', () => switchTab(b.dataset.tab));
+});
+
+function switchTab(name) {
+  tab = name;
+  document.querySelectorAll('.tabs button').forEach(x =>
+    x.classList.toggle('on', x.dataset.tab === name));
+  document.getElementById('pane-text').classList.toggle('on', name === 'text');
+  document.getElementById('pane-code').classList.toggle('on', name === 'code');
+  refresh();
+}
+
+document.querySelectorAll('.presets button').forEach(b => {
+  b.addEventListener('click', () => {
+    dom.txt.value = b.dataset.preset;
+    refresh();
+  });
+});
+
+document.querySelectorAll('.keypad button').forEach(b => {
+  b.addEventListener('click', () => {
+    const ins = b.dataset.ins, el = dom.morse;
+    if (ins === 'back') el.value = el.value.slice(0, -1);
+    else if (ins === 'clear') el.value = '';
+    else el.value += ins;
+    refresh();
+    el.focus();
+  });
+});
+
+dom.wpm.addEventListener('input', () => {
+  const v = +dom.wpm.value;
+  dom.wpmv.textContent = v + ' wpm';
+  const pct = (v - 5) / 15 * 100;
+  dom.wpm.style.setProperty('--p', pct + '%');
+});
+dom.wpm.dispatchEvent(new Event('input'));
+
+dom.go.addEventListener('click', send);
+
+document.querySelectorAll('#mode button').forEach(b => {
+  b.addEventListener('click', async () => {
+    Light.mode = b.dataset.mode;
+    syncModeUI();
+    if (Light.mode === 'torch') {
+      const st = await Light.init();
+      if (st !== 'ok') {
+        setHint('手电不可用，已切回屏幕', true);
+        Light.mode = 'screen'; syncModeUI();
+      } else {
+        setHint('手电已就绪 · 点开始发送');
+        Light.set(true); setTimeout(() => Light.set(false), 220);
+      }
+    } else {
+      setHint('屏幕模式 · 发送时整屏闪光');
+      Light.set(true); setTimeout(() => Light.set(false), 220);
+    }
+  });
+});
+
+function syncModeUI() {
+  document.querySelectorAll('#mode button').forEach(b => {
+    b.classList.toggle('on', b.dataset.mode === Light.mode);
+  });
+}
+
+// 网页版手电静默失败时，立刻切屏幕闪光
+function onTorchFailed() {
+  if (window.__torchWarned) return;
+  window.__torchWarned = true;
+  Light.mode = 'screen';
+  syncModeUI();
+  setHint('这台设备没让网页点灯，已自动切到屏幕闪光', true);
+}
+// 默认手电筒；首次发送时才申请相机权限，失败自动降级为屏幕闪光
+Light.mode = 'torch';
+syncModeUI();
+setHint('首次发送需要授权相机 · 不支持手电时会自动改用屏幕');
+
+// 页面隐藏时停止（避免手电卡住）
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && Player.playing) Player.stop();
+});
+
+// 保持屏幕常亮
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) keepAwake();
+});
+
+/* 速查表 */
+(function buildLegend() {
+  let h = '';
+  for (const k of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') h += '<div><b>' + k + '</b>' + MORSE[k] + '</div>';
+  for (const k of '0123456789') h += '<div><b>' + k + '</b>' + MORSE[k] + '</div>';
+  dom.legend.innerHTML = h;
+})();
+
+/* ══════════════════════ 自测（?selftest=1）══════════════════════ */
+const qs = new URLSearchParams(location.search);
+if (qs.has('selftest')) {
+  const out = [];
+  const eq = (a, b, n) => out.push((a === b ? 'PASS' : 'FAIL (' + a + ')') + ':' + n);
+
+  eq(toPlain(buildPlan('SOS').units), '... --- ...', 'sos');
+  eq(toPlain(buildPlan('hello').units), '.... . .-.. .-.. ---', 'hello');
+  eq(toPlain(buildPlan('你好').units), '-. .. / .... .- ---', 'nihao');
+  eq(toPlain(buildPlan('123').units), '.---- ..--- ...--', 'digits');
+  eq(toPlain(buildPlan('A?B').units), '.- ..--.. -...', 'punct');
+  eq(toPlain(buildPlan('E E').units), '. / .', 'twowords');
+  eq(buildPlan('   ').units.length, 0, 'blank');
+  eq(pinyinOf('中'), 'zhong', 'py-zhong');
+  eq(pinyinOf('绿'), 'lv', 'py-lv');
+  eq(toPlain(buildPlan('中').units), '--.. .... --- -. --.', 'zhong');
+  const tk = toTokens(buildPlan('S').units);
+  eq(tk.length, 5, 'token-count');       // 3 个点 + 2 个间隔
+  eq(tk[0].u, 1, 'dotlen');
+  eq(tk[0].on, true, 'first-on');
+  eq(tk[1].on, false, 'gap-on');
+  const cu = parseCustom('... --- ...').units;
+  eq(cu.length, 3, 'custom-units');
+  eq(cu[1].code, '---', 'custom-code');
+  eq(parseCustom('. - / . -').units.length, 4, 'custom-words');
+  // 整段时长：SOS @10wpm = 每个 S 5u、O 11u，字间 3u、词间 7u
+  const tot = toTokens(buildPlan('SOS').units).reduce((a, t) => a + t.u, 0);
+  eq(tot, 5 + 3 + 11 + 3 + 5, 'sos-units');
+  document.title = 'ST|' + out.join('|');
+  const pre = document.createElement('pre');
+  pre.id = 'st'; pre.style.cssText = 'position:fixed;left:0;top:0;z-index:10000;color:#0f0;font:11px monospace;background:#000;padding:8px';
+  pre.textContent = out.join('\n');
+  document.body.appendChild(pre);
+}
+
+/* 启动 */
+if (qs.has('text')) dom.txt.value = qs.get('text');
+if (qs.has('code')) { dom.morse.value = qs.get('code'); }
+if (qs.has('wpm')) {
+  dom.wpm.value = Math.max(5, Math.min(20, +qs.get('wpm') || 10));
+  dom.wpm.dispatchEvent(new Event('input'));
+}
+if (qs.get('tab') === 'code' || qs.has('code')) switchTab('code');
+refresh();
+keepAwake();
+
+})();
+</script>
+</body>
+</html>
