@@ -3,7 +3,12 @@ name: build-apk
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+# 打 tag 时需要用内置令牌创建 Release
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -54,9 +59,20 @@ jobs:
           cp app/build/outputs/apk/debug/*.apk out/dengyu.apk
           ls -lh out/
 
-      - name: 上传 APK
+      - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
           name: dengyu-apk
           path: out/dengyu.apk
           if-no-files-found: error
+
+      # 只有推 tag 才发版；普通提交只留 Artifacts
+      - name: 发布 Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/dengyu.apk \
+            --title "灯语 $GITHUB_REF_NAME · Morse Torch" \
+            --generate-notes
+          echo "已发布: https://github.com/${{ github.repository }}/releases/tag/$GITHUB_REF_NAME"
